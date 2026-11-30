@@ -425,7 +425,14 @@ async def test_real_weekly_selectors_preserve_errors_and_save_atomic_draft(real_
     assert {key.schema: key.default() for key in rejected["data_schema"].schema}["name"] == ""
     assert store.data == original
     values["name"] = "Cornelia geändert"
+    values["favorites"] = ["1"]
     assert (await flow.async_step_planning_profile(values))["type"] == "menu"
+    calendar = await flow.async_step_planning_calendars({"rule": "new"})
+    calendar_values = {key.schema: key.default() for key in calendar["data_schema"].schema}
+    calendar_values.update(
+        entity="calendar.work", profiles=["member_02"], match="Arbeit", effect="absent", weekdays=["0", "2"]
+    )
+    assert (await flow.async_step_planning_calendar(calendar_values))["type"] == "menu"
     day = await flow.async_step_planning_week({"day": "0"})
     values = {key.schema: key.default() for key in day["data_schema"].schema}
     values["max_age"] = 3
@@ -440,6 +447,10 @@ async def test_real_weekly_selectors_preserve_errors_and_save_atomic_draft(real_
     assert saved["reason"] == "planning_saved"
     assert store.data["config"]["week"]["0"]["max_minutes"] == 70
     assert store.data["config"]["profiles"]["member_02"]["name"] == "Cornelia geändert"
+    assert store.data["config"]["profiles"]["member_02"]["favorites"] == [1]
+    assert "calendar.work" in store.data["config"]["week"]["0"]["calendars"]
+    assert "calendar.work" in store.data["config"]["week"]["2"]["calendars"]
+    assert "calendar.work" not in store.data["config"]["week"]["1"]["calendars"]
     restored = planning_store(real_ha, config_entry)
     await restored.load()
     assert restored.data == store.data and not planner.contexts
