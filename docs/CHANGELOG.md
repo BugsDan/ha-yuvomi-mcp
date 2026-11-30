@@ -1,6 +1,6 @@
 # Änderungen
 
-## 1.4.6 – lokaler Entwicklungskandidat
+## 1.4.6
 
 - Vollständige Periodenabfragen und berechnete Wochentage.
 - Gleichwertige Einkaufsartikel stabil auswählen; keine Bereinigung vorhandener Einträge.
