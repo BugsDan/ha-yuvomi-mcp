@@ -94,3 +94,7 @@ class MealAPI(ShoppingAPI):
     async def apply(self, assignments, key, *, replace=False):
         body = {"assignments": assignments, "replace_existing" if replace else "skip_occupied": True}
         return await self._request("POST", "/api/v1/meals/apply-plan", body=body, key=key)
+
+    async def delete(self, meal_id):
+        positive_id(meal_id)
+        return await self._request("DELETE", f"/api/v1/meals/{meal_id}?scope=single")

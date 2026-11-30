@@ -10,6 +10,7 @@ from test_journal import make_journal
 from test_purchasing import CATEGORIES, row
 
 from custom_components.yuvomi_mcp.client import MCPClient, RemoteTool
+from custom_components.yuvomi_mcp.meals_api import MealAPI
 from custom_components.yuvomi_mcp.purchasing import Purchasing
 from custom_components.yuvomi_mcp.runtime import Runtime
 from custom_components.yuvomi_mcp.shopping_api import ShoppingAPI, ShoppingFailure
@@ -75,6 +76,17 @@ async def test_create_and_patch_do_not_allow_generic_fields_or_invalid_ids():
             await api.create(1, {"name": "X", "is_checked": True}, "key")
         with pytest.raises(ShoppingFailure):
             await api.items("../../admin")
+
+
+async def test_meal_delete_uses_single_occurrence_and_accepts_204():
+    with aioresponses() as mock:
+        mock.delete("http://host/api/v1/meals/42?scope=single", status=204)
+        async with aiohttp.ClientSession() as session:
+            api = MealAPI(MCPClient(session, "http://host/mcp", "secret-token"))
+            assert await api.delete(42) == {}
+            request = next(iter(mock.requests.values()))[0]
+            assert request.kwargs["headers"]["Authorization"] == "Bearer secret-token"
+            assert request.kwargs["allow_redirects"] is False
 
 
 async def test_successful_but_mismatched_patch_reply_is_uncertain():

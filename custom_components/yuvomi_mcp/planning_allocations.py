@@ -68,6 +68,12 @@ def prepare_cooking(ctx, assignments, sources):
             fail("invalid_plan", f"{key[0]}: kein freigegebener Kochtag.")
         if assignment["recipe_id"] not in recipes:
             fail("recipe_unclear", "recipe_id muss aus dem tatsächlichen Kontext stammen.")
+        if ("requested_total_servings" in assignment or assignment.get("keep_existing_total")) and ctx[
+            "args"
+        ]["action"] != "replace_day":
+            fail("invalid_plan", "Eine ausdrückliche Gesamtmenge ist nur beim Ersetzen eines Tages möglich.")
+        if "requested_total_servings" in assignment and assignment.get("keep_existing_total"):
+            fail("invalid_plan", "Bisherige Menge und neue Gesamtmenge nicht gleichzeitig angeben.")
         if (
             assignment.get("kind", "cook") == "reheat"
             or "source_date" in assignment
@@ -234,6 +240,26 @@ def prepare_cooking(ctx, assignments, sources):
         requested = ctx["args"].get("requested_recipe") or settings.get("recipe_id")
         if settings.get("recipe_id") and settings["recipe_id"] != rec["id"]:
             fail("recipe_unclear", "Ausdrücklichen Rezeptwunsch für diesen Tag unverändert übernehmen.")
+        if requested and not ctx["args"].get("confirmed_rule_override", False):
+            conflicts = []
+            if rec["id"] in (used | previous) - exceptions:
+                conflicts.append("Wiederholung")
+            if any(
+                person["present"] and not accepts(config, rec, ident)
+                for ident, person in facts[key[0]].items()
+            ):
+                conflicts.append("Abneigung einer anwesenden Person")
+            elapsed, limit = meta.get("zubereitungszeit_min"), settings["max_minutes"]
+            if limit is not None and (elapsed is None or elapsed > limit):
+                conflicts.append("Zeitlimit")
+            if conflicts:
+                fail(
+                    "rule_confirmation_required",
+                    "Rezeptwunsch widerspricht Regeln: "
+                    + ", ".join(conflicts)
+                    + ". Bitte ausdrücklich bestätigen.",
+                    conflicts=conflicts,
+                )
         if not requested:
             if rec["id"] in (used | previous) - exceptions:
                 fail("repeat_forbidden", "Rezept bereits in dieser oder unmittelbar vorheriger Periode.")
@@ -261,6 +287,25 @@ def prepare_cooking(ctx, assignments, sources):
         fresh = sum((Decimal(str(p["portion"])) for p in facts[key[0]].values() if p["present"]), Decimal(0))
         extras = allocated[key]
         total = fresh + sum((Decimal(str(e["servings"])) for e in extras), Decimal(0))
+        if "requested_total_servings" in assignment or assignment.get("keep_existing_total"):
+            if assignment.get("keep_existing_total"):
+                old_rows = existing[key]
+                block = metadata(old_rows[0].get("notes")) if len(old_rows) == 1 else None
+                if not block or type(block.get("servings_total")) not in {int, float}:
+                    fail(
+                        "quantity_unclear",
+                        "Bisherige Gesamtportionen sind nicht eindeutig bekannt; bitte Anzahl nennen.",
+                    )
+                total = Decimal(str(block["servings_total"]))
+            else:
+                total = Decimal(str(assignment["requested_total_servings"]))
+            takeaway = sum((Decimal(str(e["servings"])) for e in extras), Decimal(0))
+            if not total.is_finite() or total <= 0 or total > 100 or total < takeaway:
+                fail(
+                    "quantity_unclear",
+                    "Die bestätigte Gesamtmenge muss alle zugeordneten Mitnahmeportionen enthalten.",
+                )
+            fresh = total - takeaway
         if total <= 0:
             fail(
                 "attendance_unclear",
@@ -296,11 +341,12 @@ def prepare_cooking(ctx, assignments, sources):
             "extras": extras,
         }
         details = "; ".join(
-            f"{e['servings']}× {config['profiles'][e['profile_id']]['name']} für {DAY_NAMES[date.fromisoformat(e['date']).weekday()]}"
+            f"{format(Decimal(str(e['servings'])).normalize(), 'f').replace('.', ',')}× {config['profiles'][e['profile_id']]['name']} für {DAY_NAMES[date.fromisoformat(e['date']).weekday()]}"
             for e in extras
         )
-        summary = f"{total:g} Portionen; Faktor {factor:g}" + ("; " + details if details else "")
-        suffix = f" – {total:g} Portionen" + (f" ({details})" if details else "")
+        display_total = format(total.normalize(), "f").replace(".", ",")
+        summary = f"{display_total} Portionen; Faktor {factor:g}" + ("; " + details if details else "")
+        suffix = f" – {display_total} Portionen" + (f" ({details})" if details else "")
         # Preserve exact recipe title/variant; shorten annotation only to respect server max 200.
         if len(rec["title"]) > 200:
             fail("invalid_metadata", "Originalrezeptname überschreitet Yuvomi-Titellimit.")

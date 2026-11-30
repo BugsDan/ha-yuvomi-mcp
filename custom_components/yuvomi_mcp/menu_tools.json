@@ -12,11 +12,12 @@
             "enum": [
               "create_period",
               "replace_day",
+              "delete_day",
               "suggest_day",
               "suggest_period",
               "create_day"
             ],
-            "description": "create_period: whole period with saving; suggest_period: preview only. create_day: fill one free day, preserve occupied slots. replace_day: explicitly requested day change, may replace occupied slot. suggest_day: preview only. All day actions require date."
+            "description": "create_period: whole period with saving; suggest_period: preview only. create_day: fill one free day. replace_day: explicitly requested replacement. delete_day: explicitly requested deletion, requires date and empty assignments; show change_impact and warn about takeaway portions. suggest_day: preview only. All day actions require date."
           },
           "period": {
             "type": "string",
@@ -39,6 +40,10 @@
           "requested_recipe": {
             "type": "string",
             "description": "Exact user-named recipe title/variant, if any; bind context to one unambiguous recipe."
+          },
+          "confirmed_rule_override": {
+            "type": "boolean",
+            "description": "Only true after the user explicitly confirms the specific reported preference, repeat or time conflicts. Never infer confirmation from the initial recipe request. Never bypass technical or take-away safety."
           },
           "overrides": {
             "type": "array",
@@ -79,7 +84,7 @@
                 "recipe_id": {
                   "type": "integer",
                   "minimum": 1,
-                  "description": "Explicit user-requested recipe; overrides taste/time/repetition only."
+                  "description": "Explicit user-requested recipe; conflicts require explicit confirmation."
                 },
                 "max_minutes": {
                   "type": [
@@ -132,6 +137,16 @@
                   "type": "integer",
                   "minimum": 1
                 },
+                "requested_total_servings": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 100,
+                  "description": "Only for an expressly requested replacement and an explicitly confirmed total serving quantity; includes all takeaway servings. Omit to calculate from current attendance. Never guess or confuse people with portions."
+                },
+                "keep_existing_total": {
+                  "type": "boolean",
+                  "description": "Only when explicitly requested: preserve the verified total servings from the existing meal's planning metadata. Cannot be combined with requested_total_servings."
+                },
                 "kind": {
                   "type": "string",
                   "enum": [
@@ -148,7 +163,7 @@
               ],
               "additionalProperties": false
             },
-            "description": "All free cooking days with fresh eaters together. No assignment for take-away-only days. Exact IDs, names/variants unchanged."
+            "description": "All free cooking days with fresh eaters together. For delete_day pass an empty array. For a requested replacement use one date and recipe_id; specify total portions only on explicit request. No assignment for take-away-only days."
           },
           "validate_only": {
             "type": "boolean",
@@ -194,7 +209,7 @@
     "type": "function",
     "function": {
       "name": "yuvomi_mcp__get_menu_plan",
-      "description": "Read saved meals, not full planning context. Default response is today/tomorrow within the requested period; full plan only on explicit request. No planning or shopping writes by HA; Yuvomi may materialize recurring entries on read. prepared_meals shows take-away portions with their source, without separate calendar entries.",
+      "description": "Read saved meals, not full planning context. An explicit period or start_date returns the full period by default; without one, default to today/tomorrow. detail overrides the default. No planning or shopping writes by HA; Yuvomi may materialize recurring entries on read. prepared_meals shows take-away portions with their source, without separate calendar entries.",
       "parameters": {
         "type": "object",
         "properties": {

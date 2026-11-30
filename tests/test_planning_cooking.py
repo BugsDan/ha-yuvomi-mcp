@@ -172,7 +172,7 @@ async def test_period_overrides_presence_extra_amount_cook_recipe_and_time_are_n
         {"date": "2026-10-29", "profile_id": "member_04", "portion": 2},
         {"date": "2026-10-30", "cook": "member_01", "max_minutes": 1, "recipe_id": 5},
     ]
-    ident = await context(service, overrides=overrides)
+    ident = await context(service, overrides=overrides, confirmed_rule_override=True)
     response = await submit(service, ident, reheat_sources=selections())
     assert not response["isError"], response
     assert metadata(api.rows[0]["notes"])["servings_total"] == 2
@@ -248,6 +248,16 @@ async def test_explicit_day_recipe_bypasses_taste_time_and_repeat_but_not_reheat
         service, action="replace_day", date="2026-10-26", requested_recipe="Gericht 1 – Variante"
     )
     result = await submit(service, ident, [{"date": "2026-10-26", "recipe_id": 1}])
+    assert result["code"] == "rule_confirmation_required" and not api.writes
+    service.contexts.clear()
+    ident = await context(
+        service,
+        action="replace_day",
+        date="2026-10-26",
+        requested_recipe="Gericht 1 – Variante",
+        confirmed_rule_override=True,
+    )
+    result = await submit(service, ident, [{"date": "2026-10-26", "recipe_id": 1}])
     assert not result["isError"], result
     assert metadata(api.rows[-1]["notes"])["servings_total"] == 2
 
@@ -267,6 +277,43 @@ async def test_explicit_non_reheatable_recipe_is_not_silently_replaced():
     assert rejected["code"] == "reheat_source_unclear" and not api.writes
 
 
+async def test_explicit_serving_total_on_replacement_scales_ingredients():
+    service, api, _, _ = await cooking(rows=[meal(9, "2026-10-30", recipe_id=2)])
+    ident = await context(
+        service, action="replace_day", date="2026-10-30", requested_recipe="Gericht 1 – Variante"
+    )
+    result = await submit(
+        service, ident, [{"date": "2026-10-30", "recipe_id": 1, "requested_total_servings": 4}]
+    )
+    assert not result["isError"], result
+    block = metadata(api.rows[-1]["notes"])
+    assert block["servings_total"] == 4 and block["servings_now"] == 4
+
+
+async def test_keep_existing_total_requires_verified_metadata():
+    service, api, _, _ = await cooking(rows=[meal(9, "2026-10-30", recipe_id=2)])
+    ident = await context(
+        service, action="replace_day", date="2026-10-30", requested_recipe="Gericht 1 – Variante"
+    )
+    result = await submit(
+        service, ident, [{"date": "2026-10-30", "recipe_id": 1, "keep_existing_total": True}]
+    )
+    assert result["code"] == "quantity_unclear" and not api.writes
+
+
+async def test_keep_existing_total_preserves_verified_portions():
+    previous = notes_block(None, {"v": 1, "kind": "cook", "servings_total": 6, "extras": []}, "6 Portionen")
+    service, api, _, _ = await cooking(rows=[meal(9, "2026-10-30", recipe_id=2, notes=previous)])
+    ident = await context(
+        service, action="replace_day", date="2026-10-30", requested_recipe="Gericht 1 – Variante"
+    )
+    result = await submit(
+        service, ident, [{"date": "2026-10-30", "recipe_id": 1, "keep_existing_total": True}]
+    )
+    assert not result["isError"], result
+    assert metadata(api.rows[-1]["notes"])["servings_total"] == 6
+
+
 async def test_targeted_recipe_change_preserves_existing_takeaway_dependencies_and_notes():
     service, api, _, _ = await cooking()
     ident = await context(service)
@@ -280,6 +327,9 @@ async def test_targeted_recipe_change_preserves_existing_takeaway_dependencies_a
         lambda: True,
         owner="owner",
     )
+    impact = changed_context["data"]["change_impact"]
+    assert len(impact) == 1 and impact[0]["meal_id"] == monday["id"]
+    assert impact[0]["takeaway_portions"][0]["date"] == "2026-10-27"
     ident = changed_context["data"]["context_id"]
     response = await submit(service, ident, [{"date": "2026-10-26", "recipe_id": 6}], execution_key="day")
     assert not response["isError"], response
@@ -418,7 +468,13 @@ async def test_explicit_non_reheatable_friday_is_allowed_without_takeaway_need()
         None, {"metadata": {**METADATA, "wiederaufwärmbar": False, "mag_nicht": ["member_04"]}}, creating=True
     )
     service, api, _, _ = await cooking(recipe_rows=recs)
-    ident = await context(service, action="replace_day", date="2026-10-30", requested_recipe=recs[0]["title"])
+    ident = await context(
+        service,
+        action="replace_day",
+        date="2026-10-30",
+        requested_recipe=recs[0]["title"],
+        confirmed_rule_override=True,
+    )
     result = await submit(service, ident, [{"date": "2026-10-30", "recipe_id": 1}])
     assert not result["isError"], result
     assert metadata(api.rows[0]["notes"])["servings_total"] == 2

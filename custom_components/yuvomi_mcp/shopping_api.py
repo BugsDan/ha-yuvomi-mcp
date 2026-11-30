@@ -131,6 +131,8 @@ class ShoppingAPI:
                 allow_redirects=False,
                 timeout=aiohttp.ClientTimeout(total=8),
             ) as response:
+                if method == "DELETE" and response.status == 204:
+                    return {}
                 if response.status not in ({200, 201} if writing else {200}):
                     uncertain = writing and (
                         response.status >= 500

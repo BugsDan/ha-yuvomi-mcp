@@ -161,6 +161,7 @@ class PlanningWizard:
                 ]
             ),
             dislikes=select(recipes, True),
+            favorites=select(recipes, True),
         )
         values = {k: p.get(k, "") for k in ("name", "preferences", "avoid", "diet")}
         values.update(
@@ -168,6 +169,7 @@ class PlanningWizard:
             user_id=str(p["user_id"]) if p.get("user_id") else "none",
             fallback=p.get("fallback", "absent"),
             dislikes=list(map(str, p.get("dislikes", []))),
+            favorites=list(map(str, p.get("favorites", []))),
         )
         if user_input is None:
             return self._form("planning_profile", fields, values, detail=warning)
@@ -186,6 +188,7 @@ class PlanningWizard:
             "days": [],
             "user_id": None if user_input["user_id"] == "none" else int(user_input["user_id"]),
             "dislikes": list(map(int, user_input["dislikes"])),
+            "favorites": list(map(int, user_input.get("favorites", p.get("favorites", [])))),
         }
         return await self._accept_draft(candidate, "planning_profile", fields, user_input)
 
@@ -275,20 +278,38 @@ class PlanningWizard:
             "priority": number(100),
             "required": selector.BooleanSelector(),
             "whole_day": selector.BooleanSelector(),
+            "weekdays": select([{"value": str(i), "label": d} for i, d in enumerate(DAY_NAMES)], True),
             "delete": selector.BooleanSelector(),
         }
-        values = {k: rule[k] for k in fields if k != "delete"} | {"delete": False}
+        values = {k: rule[k] for k in fields if k not in {"delete", "weekdays"}} | {
+            "delete": False,
+            "weekdays": [
+                day
+                for day, settings in self._planning_draft["week"].items()
+                if rule["entity"] in settings["calendars"]
+            ],
+        }
         if user_input is None:
             return self._form("planning_calendar", fields, values)
         candidate = deepcopy(self._planning_draft)
         if user_input["delete"]:
             candidate["calendars"].pop(self._calendar_id, None)
         else:
-            candidate["calendars"][self._calendar_id] = {k: user_input[k] for k in fields if k != "delete"}
+            candidate["calendars"][self._calendar_id] = {
+                k: user_input[k] for k in fields if k not in {"delete", "weekdays"}
+            }
             candidate["calendars"][self._calendar_id]["priority"] = whole(user_input["priority"])
             candidate["calendar_entities"] = sorted(
                 set(candidate["calendar_entities"]) | {user_input["entity"]}
             )
+            if "weekdays" in user_input:
+                for day, settings in candidate["week"].items():
+                    entities = set(settings["calendars"])
+                    if day in user_input["weekdays"]:
+                        entities.add(user_input["entity"])
+                    else:
+                        entities.discard(user_input["entity"])
+                    settings["calendars"] = sorted(entities)
         return await self._accept_draft(candidate, "planning_calendar", fields, user_input)
 
     async def async_step_planning_finish(self, user_input=None):

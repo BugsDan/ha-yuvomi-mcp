@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from .journal import MAX_JOURNAL, JournalError, now, text
 from .notes import edit_note
-from .quantities import add_or_replace, quantity_key
+from .quantities import add_or_replace, parse, quantity_key
 from .shopping import normalized_name, resolve_category
 from .shopping_api import ShoppingFailure
 
@@ -231,6 +231,12 @@ class Purchasing:
                                     "concurrent_change",
                                     "Artikel wurde inzwischen geändert. Nichts überschrieben; Anfrage neu prüfen.",
                                 )
+                            refreshed = await self.plan(items[index], current, categories)
+                            if refreshed["item_id"] != plan["item_id"] or refreshed["body"] != plan["body"]:
+                                raise ShoppingFailure(
+                                    "concurrent_change",
+                                    "Artikelauswahl wurde inzwischen geändert; nichts überschrieben.",
+                                )
                         # Disk acknowledgement is mandatory before network I/O.
                         await self._record(key, list_id, plan)
                         try:
@@ -345,11 +351,33 @@ class Purchasing:
         matches = [r for r in rows if normalized_name(r["name"]) == identity]
         opened = [r for r in matches if not r["is_checked"]]
         checked = [r for r in matches if r["is_checked"]]
-        if len(opened) > 1 or (not opened and len(checked) > 1):
-            raise ShoppingFailure(
-                "product_unclear", "Mehrere gleichnamige Yuvomi-Artikel. Bitte klären; nichts bereinigt."
-            )
-        existing = opened[0] if opened else (checked[0] if checked else None)
+        candidates = opened or checked
+        exact = [r for r in candidates if r["name"] == name]
+        if exact:
+            candidates = exact
+        if len(candidates) > 1:
+
+            def equivalent(row):
+                try:
+                    unit = ("unit", parse(row["quantity"])[1])
+                except ShoppingFailure:
+                    unit = ("text", row["quantity"])
+                return (
+                    row["category"],
+                    row.get("notes"),
+                    unit,
+                    row.get("price_cents"),
+                    row.get("external_source"),
+                    row.get("external_id"),
+                    row.get("tags", []),
+                )
+
+            if any(equivalent(row) != equivalent(candidates[0]) for row in candidates[1:]):
+                raise ShoppingFailure(
+                    "product_unclear",
+                    "Gleichnamige Artikel unterscheiden sich. Bitte klären; nichts bereinigt.",
+                )
+        existing = min(candidates, key=lambda r: r["id"]) if candidates else None
         operation = args.get("operation", "ensure")
         if operation == "note" and (not existing or "quantity" in args or "category" in args):
             raise ShoppingFailure(

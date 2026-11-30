@@ -26,6 +26,24 @@ from .recipe_engine import Recipes, result
 from .recipe_views import planning_recipe
 from .shopping_api import ShoppingFailure
 
+WEEKDAY_NAMES = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
+
+
+def weekday(when):
+    return WEEKDAY_NAMES[date.fromisoformat(when).weekday()]
+
+
+def day_limit(config, day, overrides):
+    value = (
+        config["week"][str(day.weekday())]["max_minutes"]
+        if config.get("week")
+        else config["time_limits"].get(str(day.weekday()))
+    )
+    for override in overrides:
+        if override["date"] == str(day) and "max_minutes" in override:
+            value = override["max_minutes"]
+    return value
+
 
 class MenuPlanning:
     def __init__(self, api, recipes, store, journal, calendar_reader=None, clock=monotonic, today=None):
@@ -135,7 +153,10 @@ class MenuPlanning:
                 rows = [r for r in rows if str(first) <= r["date"] <= str(last)]
                 self.allowed(authorized)
                 today = self.today() if self.today else datetime.now(ZoneInfo(config["timezone"])).date()
-                if not args.get("date") and args.get("detail", "brief") != "full":
+                detail = args.get(
+                    "detail", "full" if args.get("period") or args.get("start_date") else "brief"
+                )
+                if not args.get("date") and detail != "full":
                     rows = [
                         r
                         for r in rows
@@ -151,8 +172,9 @@ class MenuPlanning:
                         "status": "read",
                         "start": str(first),
                         "end": str(last),
-                        "meals": rows,
-                        "prepared_meals": prepared,
+                        "detail": detail,
+                        "meals": [{**row, "weekday": weekday(row["date"])} for row in rows],
+                        "prepared_meals": [{**row, "weekday": weekday(row["date"])} for row in prepared],
                     }
                 )
             if tool == "get_menu_planning_context":
@@ -198,14 +220,14 @@ class MenuPlanning:
         rows = await self.api.meals(
             prior_start - timedelta(days=2), max(period_end, last) + timedelta(days=2)
         )
-        all_recipes = deepcopy(await self.recipes.api.recipes())
+        all_recipes = [] if action == "delete_day" else deepcopy(await self.recipes.api.recipes())
         candidates = deepcopy(all_recipes)
         if args.get("requested_recipe"):
             candidates = [r for r in candidates if r["title"] == args["requested_recipe"]]
             if len(candidates) != 1:
                 fail("recipe_unclear", "Exakter Rezeptname/Variante nicht eindeutig vorhanden.")
-        facts = await self.context_facts(config, first, last, actor, args)
-        members = deepcopy(await self.members(config))
+        facts = {} if action == "delete_day" else await self.context_facts(config, first, last, actor, args)
+        members = {} if action == "delete_day" else deepcopy(await self.members(config))
         ident = uuid4().hex
         public = {
             "context_id": ident,
@@ -220,6 +242,14 @@ class MenuPlanning:
             "overrides": deepcopy(args.get("overrides", [])),
             "rules": config,
             "attendance": facts,
+            "days_by_date": [
+                {
+                    "date": str(day),
+                    "weekday": WEEKDAY_NAMES[day.weekday()],
+                    "max_minutes": day_limit(config, day, args.get("overrides", [])),
+                }
+                for day in day_range(first, last)
+            ],
             "recipes": [planning_recipe(r) for r in candidates],
             "existing": [r for r in rows if str(first) <= r["date"] <= str(last)],
             "previous_recipe_ids": self.previous(rows, prior_start, period_start),
@@ -230,7 +260,8 @@ class MenuPlanning:
         public["free_slots"] = [
             {"date": str(d), "meal_type": config["meal_type"]}
             for d in day_range(first, last)
-            if d.weekday() in config["days"]
+            if action != "delete_day"
+            and d.weekday() in config["days"]
             and (str(d), config["meal_type"]) not in occupied_slots
             and (not config.get("week") or any(p["present"] for p in facts[str(d)].values()))
         ]
@@ -265,6 +296,15 @@ class MenuPlanning:
                 r
                 for r in rows
                 if first - timedelta(days=2) <= date.fromisoformat(r["date"]) <= last + timedelta(days=2)
+            ]
+            public["change_impact"] = [
+                {
+                    "date": row["date"],
+                    "meal_id": row["id"],
+                    "takeaway_portions": deepcopy((metadata(row.get("notes")) or {}).get("extras", [])),
+                }
+                for row in rows
+                if row["date"] == str(first) and row["meal_type"] == config["meal_type"]
             ]
         self.allowed(authorized)
         if self.store.data["revision"] != revision:
@@ -568,6 +608,8 @@ class MenuPlanning:
         ctx = self.contexts.get(args["context_id"])
         if not ctx or ctx["owner"] != owner or ctx["expires"] <= self.clock():
             fail("context_stale", "Planungskontext abgelaufen oder nach Neustart nicht mehr vorhanden.")
+        if ctx["args"]["action"] == "delete_day":
+            return await self.delete_day(ctx, args, key, authorized)
         validating = args.get("validate_only", False)
         if ctx["args"]["action"] in {"suggest_day", "suggest_period"} and not validating:
             fail("not_allowed", "Vorschlag darf nicht gespeichert werden.")
@@ -635,6 +677,7 @@ class MenuPlanning:
                 preview.append(
                     {
                         "date": body["date"],
+                        "weekday": weekday(body["date"]),
                         "meal_type": body["meal_type"],
                         "title": body["title"],
                         **{k: block[k] for k in ("recipe_id", "kind", "servings_total", "extras")},
@@ -750,6 +793,97 @@ class MenuPlanning:
         ctx["completed"], ctx["args_hash"] = deepcopy(reply), args_hash
         return reply
 
+    async def delete_day(self, ctx, args, key, authorized):
+        if args["assignments"] or args.get("reheat_sources"):
+            fail("invalid_arguments", "Löschen benötigt leere assignments und keine Aufwärmquellen.")
+        rows = [r for r in ctx["rows"] if slot(r) == (str(ctx["first"]), ctx["config"]["meal_type"])]
+        if len(rows) != 1:
+            fail("occupied_unclear", "Genau eine Mahlzeit muss am gewünschten Tag vorhanden sein.")
+        target = rows[0]
+        impact = deepcopy((metadata(target.get("notes")) or {}).get("extras", []))
+        legacy_dependents = []
+        for row in ctx["rows"]:
+            block = metadata(row.get("notes")) or {}
+            if (
+                block.get("kind") == "reheat"
+                and block.get("source_date") == target["date"]
+                and block.get("source_meal_type", row["meal_type"]) == target["meal_type"]
+            ):
+                legacy_dependents.append({"date": row["date"], "meal_id": row["id"], "title": row["title"]})
+        preview = {
+            "status": "deletion_preview",
+            "date": target["date"],
+            "title": target["title"],
+            "meal_id": target["id"],
+            "takeaway_portions_affected": impact,
+            "dependent_meals_affected": legacy_dependents,
+            "saved": False,
+        }
+        records = self.journal.data["journal"]
+        prior = records.get(key)
+        if prior and prior.get("resource") == "meals" and prior.get("state") in {"done", "observed"}:
+            return deepcopy(prior["result"])
+        if any(
+            r.get("resource") == "meals" and r["state"] in {"prepared", "unknown"} for r in records.values()
+        ):
+            fail("execution_unconfirmed", "Menüschreibausgang unklar; Ausführungen lesend prüfen.")
+        if self.store.data["revision"] != ctx["public"]["revision"] or self.clock() >= ctx["expires"]:
+            fail("context_stale", "Planungskontext geändert oder abgelaufen.")
+        fresh = await self.api.meals(
+            ctx["prior_start"] - timedelta(days=2), ctx["period_end"] + timedelta(days=2)
+        )
+        if fingerprint(fresh) != fingerprint(ctx["rows"]):
+            fail("concurrent_change", "Menübestand wurde geändert; neuen Kontext lesen.")
+        self.allowed(authorized, writing=True)
+        if args.get("validate_only", False):
+            return result(preview)
+
+        def prepare(data):
+            if len(data["journal"]) >= MAX_JOURNAL and key not in data["journal"]:
+                fail("storage_full", "Journal voll; keine Menüschreibaktion.")
+            data["journal"][key] = {
+                "id": key,
+                "resource": "meals",
+                "list_id": 1,
+                "name": "Menü löschen " + target["date"],
+                "method": "DELETE",
+                "item_id": target["id"],
+                "body": {
+                    "date": target["date"],
+                    "meal_type": target["meal_type"],
+                    "before": snapshot(target),
+                },
+                "state": "prepared",
+                "result": None,
+                "created_at": now(),
+            }
+
+        await self.journal.change(prepare)
+        try:
+            self.allowed(authorized, writing=True)
+            if self.store.data["revision"] != ctx["public"]["revision"] or self.clock() >= ctx["expires"]:
+                fail("context_stale", "Planungskontext vor Schreibbeginn geändert oder abgelaufen.")
+        except (ShoppingFailure, JournalError):
+            await self.finish(key, "failed")
+            raise
+        try:
+            await self.api.delete(target["id"])
+            reply = result({**preview, "status": "deleted", "saved": True})
+            await self.finish(key, "done", reply)
+        except asyncio.CancelledError:
+            raise
+        except (ShoppingFailure, JournalError) as error:
+            uncertain = isinstance(error, JournalError) or error.uncertain
+            if not isinstance(error, JournalError):
+                await self.finish(key, "unknown" if uncertain else "failed")
+            if uncertain:
+                fail(
+                    "execution_unconfirmed",
+                    "Löschvorgang unklar; Ausführung prüfen, nicht blind wiederholen.",
+                )
+            raise
+        return reply
+
     async def finish(self, key, state, reply=None):
         def update(data):
             data["journal"][key].update(state=state, result=deepcopy(reply))
@@ -767,6 +901,19 @@ class MenuPlanning:
                 or record["state"] not in {"prepared", "unknown"}
             ):
                 raise JournalError("Keine offene Menüausführung.")
+            if record["method"] == "DELETE":
+                body = record["body"]
+                rows = await self.api.meals(body["date"], body["date"])
+                if any(r["id"] == record["item_id"] for r in rows):
+                    raise JournalError("Mahlzeit weiterhin vorhanden; Schreibsperre bleibt.")
+                reply = result(
+                    {
+                        "status": "state_observed",
+                        "message": "Mahlzeit nicht mehr vorhanden; eigene Ausführung nicht bewiesen.",
+                    }
+                )
+                await self.finish(key, "observed", reply)
+                return reply["data"]
             expected = record["body"]["assignments"]
             rows = await self.api.meals(min(b["date"] for b in expected), max(b["date"] for b in expected))
             if any(

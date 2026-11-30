@@ -1,5 +1,13 @@
 # Änderungen
 
+## 1.4.6 – lokaler Entwicklungskandidat
+
+- Vollständige Periodenabfragen und berechnete Wochentage.
+- Gleichwertige Einkaufsartikel stabil auswählen; keine Bereinigung vorhandener Einträge.
+- Menüänderungen mit Konfliktrückfrage, expliziter Portionsmenge und journalisiertem Löschen.
+- Lieblingsrezepte pro Person und klarere Hinweise zur Kalenderauswahl.
+- Keine automatische Installation oder Veröffentlichung.
+
 ## 1.4.5 – lokaler Entwicklungskandidat
 
 - Konfiguration über auswählbare Profile, Wochentage, Kalender und reale Yuvomi-Kochpersonen; keine JSON-Kenntnisse erforderlich.

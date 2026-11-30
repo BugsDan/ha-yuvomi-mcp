@@ -143,7 +143,8 @@
           "portion": "Portionen pro Mahlzeit",
           "user_id": "Yuvomi-Mitglied (Kochzuordnung)",
           "fallback": "Anwesenheit ausserhalb der festen Frisch-/Mitnahmeregeln",
-          "dislikes": "Nicht gemochte gespeicherte Rezepte"
+          "dislikes": "Nicht gemochte gespeicherte Rezepte",
+          "favorites": "Lieblingsrezepte (bevorzugt bei Anwesenheit)"
         }
       },
       "planning_week": {
@@ -169,14 +170,14 @@
       },
       "planning_calendars": {
         "title": "Kalenderregeln",
-        "description": "Kalenderauswahl allein interpretiert keine Ereignisse. Regeln wirken nur an Tagen, an denen der Kalender ausdrücklich ausgewählt wurde.\n\n{validation_error}",
+        "description": "Zwei Schritte sind nötig: 1. Kalender bei jedem betroffenen Wochentag der Standardwoche auswählen. 2. Hier eine Regel mit Person, Ereignistitel und Wirkung anlegen. Ohne Tagesauswahl wird die Regel an diesem Tag nicht angewendet – auch wenn sie als erforderlich markiert ist.\n\n{validation_error}",
         "data": {
           "rule": "Regel auswählen"
         }
       },
       "planning_calendar": {
         "title": "Kalenderregel bearbeiten",
-        "description": "exact = ganzer Titel, prefix = Titelanfang, contains = enthaltener Text; ohne Beachtung der Gross-/Kleinschreibung. Sonst zählt die Essenszeit. Hohe Priorität gewinnt, gleichrangige Widersprüche blockieren. Explizite Wochenabweichungen haben Vorrang. Kalenderrechte werden geprüft; Datenfehler werden nicht als Anwesenheit geraten.\n\n{validation_error}",
+        "description": "Wochentage gelten für diesen Kalender insgesamt und damit für alle seine Regeln. Titelvergleich ohne Gross-/Kleinschreibung; bei Zeitereignissen zählt standardmässig die Essenszeit. Höchste Priorität gewinnt; widersprüchliche Regeln blockieren. Erforderlich prüft die Lesbarkeit, nicht ob ein passender Termin existiert. Änderungen erst am Ende speichern.\n\n{validation_error}",
         "data": {
           "entity": "Kalender",
           "profiles": "Betroffene Personen",
@@ -186,7 +187,8 @@
           "priority": "Priorität",
           "required": "Fehlende Daten blockieren Planung",
           "whole_day": "Jede Überschneidung am Tag berücksichtigen",
-          "delete": "Diese Regel entfernen"
+          "delete": "Diese Regel entfernen",
+          "weekdays": "Kalender an diesen Wochentagen verwenden"
         }
       },
       "planning_finish": {

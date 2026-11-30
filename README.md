@@ -1,6 +1,6 @@
-# Yuvomi MCP 1.4.5 für Home Assistant
+# Yuvomi MCP 1.4.6 für Home Assistant
 
-**Version 1.4.5.** Neu in 1.4.5: einfachere Familien-/Wochenkonfiguration, backendberechnete Mitnahmeportionen ohne zusätzliche Kalendermahlzeiten, Wochenabweichungen und kompakter Planungsschreibvertrag. [Einrichtung und Grenzen](docs/SETUP_1.4.5.md), [Prüfbericht](docs/VALIDATION_1.4.5.md), [Release Notes](docs/RELEASE_1.4.5.md). Vor neuen Planungsaktionen die Standardwoche ausdrücklich neu konfigurieren; bestehende Yuvomi-Daten und Journale bleiben erhalten.
+**Lokaler Entwicklungskandidat 1.4.6; die veröffentlichte stabile Version ist 1.4.5.** Neu in 1.4.5: einfachere Familien-/Wochenkonfiguration, backendberechnete Mitnahmeportionen ohne zusätzliche Kalendermahlzeiten, Wochenabweichungen und kompakter Planungsschreibvertrag. [Einrichtung und Grenzen](docs/SETUP_1.4.5.md), [Prüfbericht](docs/VALIDATION_1.4.5.md), [Release Notes](docs/RELEASE_1.4.5.md). Vor neuen Planungsaktionen die Standardwoche ausdrücklich neu konfigurieren; bestehende Yuvomi-Daten und Journale bleiben erhalten.
 
 Yuvomi 2.79.0 ist die einzige Quelle für Einkaufsnamen, Kategorien, Mengen und Status. Die Integration stellt weiterhin explizit freigegebene Werkzeuge über die native HA-LLM-Plattform bereit. Aufgaben und Kalender laufen unverändert über MCP. Keine Serveränderung, zusätzliche Datenbank oder Installation durch dieses Release.
 

@@ -29,6 +29,7 @@ PROFILE = {
         "portion": {"type": "number", "exclusiveMinimum": 0, "maximum": 10},
         "reheat_days": DAYS,
         "dislikes": IDS,
+        "favorites": IDS,
         "preferences": {"type": "string", "maxLength": 1000},
         "avoid": {"type": "string", "maxLength": 1000},
         "diet": {"type": "string", "maxLength": 1000},

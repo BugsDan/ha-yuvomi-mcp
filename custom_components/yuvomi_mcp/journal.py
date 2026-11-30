@@ -29,7 +29,7 @@ def validate_journal(records):
         raise JournalError("Ungültiges oder zu großes Ausführungsjournal. Nicht überschreiben.")
     for key, record in records.items():
         methods = (
-            {"POST"}
+            {"POST", "DELETE"}
             if isinstance(record, dict) and record.get("resource") == "meals"
             else {"POST", "PUT"}
             if isinstance(record, dict) and record.get("resource") == "recipes"

@@ -110,10 +110,39 @@ async def test_checked_item_reuses_id_defaults_new_quantity_and_preserves_metada
 
 
 @pytest.mark.parametrize("rows", [[row(), row(ident=2)], [row(checked=1), row(ident=2, checked=1)]])
-async def test_ambiguous_existing_rows_are_not_cleaned_up(rows):
+async def test_equivalent_existing_rows_select_stable_id_without_cleanup(rows):
     engine, api, _ = await setup(rows)
-    assert (await run(engine))["code"] == "product_unclear"
-    assert not api.writes and api.rows == rows
+    assert not (await run(engine))["isError"]
+    assert len(api.writes) == 1 and api.writes[0][2] == 1
+    assert len(api.rows) == 2 and api.rows[1] == rows[1]
+
+
+async def test_same_product_with_different_quantities_and_matching_units_reuses_lowest_id():
+    engine, api, _ = await setup(
+        [row(ident=2, checked=1, quantity="3 Packungen"), row(ident=1, checked=1, quantity="1 Packung")]
+    )
+    reply = await run(engine, {"name": "Tee", "quantity": "1 Packung"})
+    assert reply["items"][0]["item_id"] == 1 and len(api.rows) == 2
+
+
+async def test_same_name_with_different_category_remains_ambiguous():
+    engine, api, _ = await setup([row(ident=1), row(ident=2, category="Sonstiges")])
+    assert (await run(engine))["code"] == "product_unclear" and not api.writes
+
+
+async def test_equivalent_duplicates_retry_does_not_add_twice():
+    engine, api, _ = await setup([row(ident=2, quantity="3 Packungen"), row(ident=1, quantity="1 Packung")])
+    args = {"name": "Tee", "quantity": "1 Packung"}
+    first = await run(engine, args, key="one")
+    retry = await run(engine, args, key="two")
+    assert not first["isError"] and retry["items"][0]["replayed"]
+    assert len(api.writes) == 1 and api.rows[1]["quantity"] == "2 Packungen"
+
+
+async def test_generic_product_does_not_match_longer_product_name():
+    engine, api, _ = await setup([row(name="Ravioli gross", ident=1)])
+    result = await run(engine, {"name": "Ravioli", "category": "Sonstiges"})
+    assert result["items"][0]["status"] == "created" and len(api.rows) == 2
 
 
 async def test_open_match_takes_precedence_over_checked_old_copy():

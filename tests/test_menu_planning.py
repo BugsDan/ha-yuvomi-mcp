@@ -33,6 +33,12 @@ class Meals:
     async def meals(self, first, last):
         return deepcopy([r for r in self.rows if str(first) <= r["date"] <= str(last)])
 
+    async def delete(self, meal_id):
+        self.writes.append(("DELETE", meal_id))
+        if self.error:
+            raise self.error
+        self.rows = [r for r in self.rows if r["id"] != meal_id]
+
     async def apply(self, assignments, key, *, replace=False):
         self.writes.append((deepcopy(assignments), key, replace))
         if self.hook:
@@ -191,6 +197,119 @@ async def test_config_persists_revision_and_rejects_other_binding():
         await settings.update(settings.data["config"])
     assert settings.broken
     await service.close()
+
+
+async def test_next_period_defaults_to_full_and_has_verified_weekday():
+    service, api, _, _ = await engine(config={"anchor_date": "2026-10-28", "length_days": 7})
+    api.rows = [meal(1, "2026-10-28"), meal(2, "2026-10-30")]
+    result = await service.run("get_menu_plan", {"period": "next"}, "read", lambda: True)
+    assert result["data"]["detail"] == "full"
+    assert [(r["date"], r["weekday"]) for r in result["data"]["meals"]] == [
+        ("2026-10-28", "Mittwoch"),
+        ("2026-10-30", "Freitag"),
+    ]
+    brief = await service.run("get_menu_plan", {"period": "next", "detail": "brief"}, "read2", lambda: True)
+    assert brief["data"]["detail"] == "brief" and not brief["data"]["meals"]
+
+
+async def test_context_weekday_and_effective_limit():
+    service, _, _, _ = await engine(config={"anchor_date": "2026-10-26", "time_limits": {"0": 30}})
+    reply = await service.run(
+        "get_menu_planning_context",
+        {"action": "suggest_period", "overrides": [{"date": "2026-10-26", "max_minutes": 45}]},
+        "ctx",
+        lambda: True,
+    )
+    assert reply["data"]["days_by_date"][0] == {"date": "2026-10-26", "weekday": "Montag", "max_minutes": 45}
+
+
+async def test_favorites_are_passed_to_planning_context():
+    service, _, _, _ = await engine(
+        config={"profiles": {"person": {"name": "Person", "days": [0], "favorites": [1]}}}
+    )
+    result = await service.run("get_menu_planning_context", {"action": "suggest_period"}, "ctx", lambda: True)
+    assert result["data"]["rules"]["profiles"]["person"]["favorites"] == [1]
+    assert "favorites are preferences" in result["data"]["prompt"]
+
+
+async def test_delete_preview_then_delete_and_replay():
+    source = meal(
+        7,
+        "2026-10-26",
+        notes=notes_block(
+            None,
+            {
+                "v": 1,
+                "kind": "cook",
+                "extras": [{"date": "2026-10-27", "profile_id": "person", "servings": 1}],
+            },
+            "Zusatzportion",
+        ),
+    )
+    service, api, _, journal = await engine(rows=[source])
+    ctx = await service.run(
+        "get_menu_planning_context",
+        {"action": "delete_day", "date": "2026-10-26"},
+        "ctx",
+        lambda: True,
+        owner="owner",
+    )
+    args = {"context_id": ctx["data"]["context_id"], "assignments": [], "validate_only": True}
+    preview = await service.run("save_menu_plan", args, "preview", lambda: True, owner="owner")
+    assert preview["data"]["takeaway_portions_affected"][0]["date"] == "2026-10-27"
+    assert not api.writes
+    args["validate_only"] = False
+    result = await service.run("save_menu_plan", args, "delete", lambda: True, owner="owner")
+    assert result["data"]["status"] == "deleted" and api.writes == [("DELETE", 7)]
+    assert journal.data["journal"]["delete"]["state"] == "done"
+    await service.run("save_menu_plan", args, "delete", lambda: True, owner="owner")
+    assert api.writes == [("DELETE", 7)]
+
+
+async def test_delete_preview_reports_legacy_reheat_dependents():
+    old = notes_block(None, {"v": 1, "kind": "reheat", "source_date": "2026-10-26", "extras": []}, "Alt")
+    service, api, _, _ = await engine(rows=[meal(7, "2026-10-26"), meal(8, "2026-10-27", notes=old)])
+    ctx = await service.run(
+        "get_menu_planning_context",
+        {"action": "delete_day", "date": "2026-10-26"},
+        "ctx",
+        lambda: True,
+        owner="owner",
+    )
+    preview = await service.run(
+        "save_menu_plan",
+        {"context_id": ctx["data"]["context_id"], "assignments": [], "validate_only": True},
+        "preview",
+        lambda: True,
+        owner="owner",
+    )
+    assert preview["data"]["dependent_meals_affected"][0]["meal_id"] == 8
+    assert not api.writes
+
+
+async def test_delete_timeout_blocks_retry_until_reconciliation():
+    service, api, _, journal = await engine(rows=[meal(7, "2026-10-26")])
+    ctx = await service.run(
+        "get_menu_planning_context",
+        {"action": "delete_day", "date": "2026-10-26"},
+        "ctx",
+        lambda: True,
+        owner="owner",
+    )
+    args = {"context_id": ctx["data"]["context_id"], "assignments": []}
+    api.error = ShoppingFailure("execution_unconfirmed", "Timeout", uncertain=True)
+    response = await service.run("save_menu_plan", args, "delete", lambda: True, owner="owner")
+    assert (
+        response["code"] == "execution_unconfirmed"
+        and journal.data["journal"]["delete"]["state"] == "unknown"
+    )
+    again = await service.run("save_menu_plan", args, "retry", lambda: True, owner="owner")
+    assert again["code"] == "execution_unconfirmed" and len(api.writes) == 1
+    with pytest.raises(JournalError):
+        await service.reconcile("delete")
+    api.rows = []
+    observed = await service.reconcile("delete")
+    assert observed["status"] == "state_observed" and journal.data["journal"]["delete"]["state"] == "observed"
 
 
 async def test_view_loads_no_recipes_or_calendar_and_brief_output():
