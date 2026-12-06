@@ -25,6 +25,7 @@ from .journal import JournalError
 from .menu_tools import menu_tools
 from .recipe_engine import Recipes
 from .recipes import RecipeAPI, recipe_tools
+from .schema_compat import agent_schema
 from .shopping import CATEGORIES, SHOPPING_READS, shopping_tools
 
 TTL = 120.0
@@ -113,7 +114,8 @@ class Runtime:
                 validator_cls = validators.validator_for(tool.schema)
                 validator_cls.check_schema(tool.schema)
                 self.validators[name] = validator_cls(tool.schema, format_checker=FORMAT_CHECKER)
-                self.parameters[name] = probatio.from_openapi(tool.schema)
+                advertised = agent_schema(tool.schema) if name in MENU_TOOLS else tool.schema
+                self.parameters[name] = probatio.from_openapi(advertised)
             except MCPError:
                 raise
             except (SchemaError, ValueError, TypeError, KeyError, NotImplementedError, RecursionError):

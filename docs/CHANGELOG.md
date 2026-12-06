@@ -1,5 +1,10 @@
 # Änderungen
 
+## 1.4.7
+
+- Menüwerkzeugschemas sind mit Basalt und anderen strengen JSON-Schema-Implementierungen kompatibel.
+- Die serverseitige Prüfung verlangt weiterhin positive Portionswerte.
+
 ## 1.4.6
 
 - Vollständige Periodenabfragen und berechnete Wochentage.
