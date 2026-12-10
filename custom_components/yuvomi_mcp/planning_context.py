@@ -26,6 +26,10 @@ without fresh eaters is allowed ONLY if it actually prepares allocated take-away
 Take-away needs stay in the SOURCE cooking meal notes, without separate calendar entries.
 If several accepted reheatable sources fit the permitted age, choose via reheat_sources
 (target date, profile_id, source_date); do not repeat quantities or invent a source.
+For a whole period, check future_takeaway and its advance_preparation_recommended flag.
+When recommended and feasible, choose a suitable end-of-period cooking meal and pass
+prepare_future=true to validate and save. This reserves portions for the next period.
+Explain a conflict instead of silently omitting it; the recommendation is not mandatory.
 Never reuse the same allocation. Do not change occupied sources outside the requested scope.
 An explicit recipe request does not confirm conflicts: ask about reported taste/time/repetition
 conflicts and set confirmed_rule_override only after explicit user confirmation in a new context.

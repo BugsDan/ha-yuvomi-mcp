@@ -1,5 +1,10 @@
 # Änderungen
 
+## 1.4.8
+
+- Optionale periodengrenzübergreifende Vorausplanung von Aufwärmportionen und sichtbare bestätigte Vorperiodenquellen.
+- Jede zweite Periode empfiehlt der Planungskontext eine Vorausplanung; eine ausdrückliche Prüfung bleibt notwendig.
+
 ## 1.4.7
 
 - Menüwerkzeugschemas sind mit Basalt und anderen strengen JSON-Schema-Implementierungen kompatibel.

@@ -125,6 +125,7 @@ SCHEMA = {
         "emergency_recipe_ids": IDS,
         "repeat_exceptions": IDS,
         "max_reheat_days": {"type": "integer", "minimum": 1, "maximum": 2},
+        "future_preparation_interval": {"type": "integer", "minimum": 0, "maximum": 4},
         "week": {"type": "object", "propertyNames": {"pattern": "^[0-6]$"}, "additionalProperties": WEEKDAY},
     },
 }

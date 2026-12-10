@@ -109,8 +109,18 @@ class PlanningWizard:
             rest_excluded_days=select([{"value": str(i), "label": d} for i, d in enumerate(DAY_NAMES)], True),
             emergency_recipe_ids=select(recipes, True),
             repeat_exceptions=select(recipes, True),
+            future_preparation_interval=select(
+                [
+                    {"value": "0", "label": "Keine Empfehlung"},
+                    {"value": "1", "label": "Jede Periode"},
+                    {"value": "2", "label": "Jede zweite Periode"},
+                    {"value": "3", "label": "Jede dritte Periode"},
+                    {"value": "4", "label": "Jede vierte Periode"},
+                ]
+            ),
         )
-        values = {k: c[k] for k in fields}
+        values = {k: c.get(k, 2) if k == "future_preparation_interval" else c[k] for k in fields}
+        values["future_preparation_interval"] = str(values["future_preparation_interval"])
         for k in ("shopping_day", "rest_day", "rest_recipe_id"):
             values[k] = str(c[k]) if c[k] is not None else "none"
         for k in ("rest_excluded_days", "emergency_recipe_ids", "repeat_exceptions"):
@@ -119,6 +129,8 @@ class PlanningWizard:
             return self._form("planning_general", fields, values)
         candidate = deepcopy(c)
         candidate.update(user_input)
+        if "future_preparation_interval" in user_input:
+            candidate["future_preparation_interval"] = int(user_input["future_preparation_interval"])
         candidate["length_days"] = whole(user_input["length_days"])
         for k in ("shopping_day", "rest_day", "rest_recipe_id"):
             candidate[k] = None if user_input[k] == "none" else int(user_input[k])

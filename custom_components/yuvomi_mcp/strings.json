@@ -110,7 +110,7 @@
       },
       "planning_general": {
         "title": "Periode und Rezeptregeln",
-        "description": "Periode frei wählbar. Wiederholungsausnahmen nur für gewählte Resten-/Notfallmenüs. Zubereitungszeit umfasst die gesamte Zeit bis servierfertig.\n\n{validation_error}",
+        "description": "Periode frei wählbar. Wiederholungsausnahmen nur für gewählte Resten-/Notfallmenüs. Die Vorkochempfehlung ist optional und richtet sich nach dem Periodenanker; sie plant nur bei erkennbarem Bedarf. Zubereitungszeit umfasst die gesamte Zeit bis servierfertig.\n\n{validation_error}",
         "data": {
           "timezone": "Zeitzone",
           "anchor_date": "Ankerdatum (YYYY-MM-DD)",
@@ -122,7 +122,8 @@
           "rest_day": "Fester Restentag",
           "rest_excluded_days": "Resten ausschliessen an",
           "emergency_recipe_ids": "Notfallmenüs",
-          "repeat_exceptions": "Wiederholungsausnahmen"
+          "repeat_exceptions": "Wiederholungsausnahmen",
+          "future_preparation_interval": "Vorkochen für nächste Periode empfehlen"
         }
       },
       "planning_profiles": {

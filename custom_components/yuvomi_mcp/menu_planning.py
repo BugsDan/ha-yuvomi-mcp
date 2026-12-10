@@ -291,6 +291,40 @@ class MenuPlanning:
             }
             if any((need["date"], need["profile_id"]) not in claims for need in public["takeaway_needs"]):
                 public["status"] = "ready"
+            if action in {"create_period", "suggest_period"}:
+                future_days = {
+                    when: people
+                    for when, people in facts.items()
+                    if str(last) < when <= str(last + timedelta(days=2))
+                    and date.fromisoformat(when).weekday() in config["days"]
+                }
+                needs = [
+                    {
+                        "date": when,
+                        "profile_id": profile,
+                        "servings": person["portion"],
+                        "max_age": config["week"][str(date.fromisoformat(when).weekday())]["max_age"],
+                        "allocation_recorded": (when, profile) in claims,
+                    }
+                    for when, people in future_days.items()
+                    for profile, person in people.items()
+                    if person["reheat"]
+                ]
+                period_index = (period_start - date.fromisoformat(config["anchor_date"])).days // config[
+                    "length_days"
+                ]
+                interval = config.get("future_preparation_interval", 2)
+                public["future_takeaway"] = {
+                    "needs": needs,
+                    "attendance_unclear": any(
+                        p.get("unclear") for people in future_days.values() for p in people.values()
+                    ),
+                    "advance_preparation_recommended": interval > 0
+                    and period_index % interval == 0
+                    and any(not n["allocation_recorded"] for n in needs),
+                    "recommendation_interval": interval,
+                    "recommendation": "When recommended and feasible; optional, not a validated allocation.",
+                }
         if action not in {"create_period", "suggest_period"}:
             public["related_meals"] = [
                 r
@@ -344,9 +378,9 @@ class MenuPlanning:
                     ids.add(ident)
         return sorted(ids)
 
-    def prepare(self, ctx, assignments, sources=None):
+    def prepare(self, ctx, assignments, sources=None, prepare_future=False):
         if ctx["config"].get("week"):
-            return prepare_cooking(ctx, assignments, sources or [])
+            return prepare_cooking(ctx, assignments, sources or [], prepare_future)
         if sources:
             fail("invalid_plan", "Zuerst die neue Standardwoche konfigurieren.")
         config, facts = ctx["config"], ctx["facts"]
@@ -613,7 +647,12 @@ class MenuPlanning:
         validating = args.get("validate_only", False)
         if ctx["args"]["action"] in {"suggest_day", "suggest_period"} and not validating:
             fail("not_allowed", "Vorschlag darf nicht gespeichert werden.")
-        args_hash = fingerprint([args["assignments"], args.get("reheat_sources", [])])
+        future = args.get("prepare_future", False)
+        if future and (
+            not ctx["config"].get("week") or ctx["args"]["action"] not in {"create_period", "suggest_period"}
+        ):
+            fail("invalid_arguments", "Vorausplanung ist nur für eine vollständige Wochenplanung verfügbar.")
+        args_hash = fingerprint([args["assignments"], args.get("reheat_sources", []), future])
         if ctx.get("completed") and not validating:
             if ctx["args_hash"] != args_hash:
                 fail(
@@ -630,7 +669,7 @@ class MenuPlanning:
             fail("execution_unconfirmed", "Menüschreibausgang unklar; Ausführungen lesend prüfen.")
         if self.store.data["revision"] != ctx["public"]["revision"]:
             fail("context_stale", "Planungskonfiguration geändert.")
-        bodies = self.prepare(ctx, args["assignments"], args.get("reheat_sources"))
+        bodies = self.prepare(ctx, args["assignments"], args.get("reheat_sources"), future)
         intent = fingerprint([owner, ctx["args"], str(ctx["first"]), str(ctx["last"])])
         recent = [
             r
@@ -694,6 +733,42 @@ class MenuPlanning:
                         },
                     }
                 )
+            existing_takeaway = []
+            assigned_dates = {body["date"] for body in bodies}
+            for row in ctx["rows"]:
+                if row["date"] in assigned_dates or row["meal_type"] != ctx["config"]["meal_type"]:
+                    continue
+                block = metadata(row.get("notes")) or {}
+                for extra in block.get("extras", []):
+                    when, profile = extra["date"], extra["profile_id"]
+                    day = date.fromisoformat(when)
+                    person = ctx["facts"].get(when, {}).get(profile, {})
+                    age_limit = (
+                        ctx["config"]["week"][str(day.weekday())]["max_age"]
+                        if ctx["config"].get("week")
+                        else 0
+                    )
+                    in_scope = ctx["first"] <= day <= ctx["last"] or (
+                        day > ctx["last"]
+                        and (
+                            future
+                            or (
+                                ctx["args"]["action"] not in {"create_period", "suggest_period"}
+                                and any(
+                                    1 <= (day - date.fromisoformat(source)).days <= age_limit
+                                    for source in assigned_dates
+                                )
+                            )
+                        )
+                    )
+                    if (
+                        person.get("reheat")
+                        and in_scope
+                        and extra.get("meal_type", row["meal_type"]) == row["meal_type"]
+                    ):
+                        existing_takeaway.append(
+                            {**extra, "source_date": row["date"], "source_title": row["title"]}
+                        )
             return result(
                 {
                     "status": "validated_preview",
@@ -702,6 +777,8 @@ class MenuPlanning:
                     "saved": False,
                     "write_permitted": ctx["args"]["action"] not in {"suggest_day", "suggest_period"},
                     "meals": preview,
+                    "existing_takeaway": existing_takeaway,
+                    "future_takeaway_checked": future,
                     "shopping_transferred": False,
                 }
             )

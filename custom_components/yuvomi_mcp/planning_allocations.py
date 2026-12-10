@@ -52,7 +52,7 @@ def cooking_slots(ctx):
     }
 
 
-def prepare_cooking(ctx, assignments, sources):
+def prepare_cooking(ctx, assignments, sources, prepare_future=False):
     config, facts = ctx["config"], ctx["facts"]
     recipes = {r["id"]: r for r in ctx["recipes"]}
     all_recipes = {r["id"]: r for r in ctx.get("all_recipes", ctx["recipes"])}
@@ -133,6 +133,8 @@ def prepare_cooking(ctx, assignments, sources):
         target_date = date.fromisoformat(when)
         if not ctx["first"] <= target_date <= end or target_date.weekday() not in config["days"]:
             continue
+        if prepare_future and target_date > ctx["last"] and any(p.get("unclear") for p in people.values()):
+            fail("attendance_unclear", f"{when}: Anwesenheit für die nächste Periode ungeklärt.")
         settings = day_settings(ctx, when)
         for ident, person in people.items():
             if not person["reheat"]:
@@ -152,6 +154,7 @@ def prepare_cooking(ctx, assignments, sources):
             # Future demand with no connection to this operation is outside its scope.
             in_scope = (
                 target_date <= ctx["last"]
+                or prepare_future
                 or prior in chosen
                 or (
                     ctx["args"]["action"] not in {"create_period", "suggest_period"}

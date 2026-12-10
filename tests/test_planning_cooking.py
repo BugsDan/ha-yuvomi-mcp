@@ -111,6 +111,122 @@ async def test_full_week_fresh_plus_one_and_two_extras_without_reheat_events():
     assert replay["replayed"] and len(api.writes) == 1
 
 
+async def test_future_period_allocations_survive_and_allow_non_reheatable_wednesday():
+    c = settings()
+    c["anchor_date"] = "2026-10-21"  # Wednesday through Tuesday
+    service, api, _, _ = await cooking(c)
+    ident = await context(service)
+    ctx = service.contexts[ident]["public"]
+    assert ctx["future_takeaway"]["advance_preparation_recommended"]
+    assert {(n["date"], n["profile_id"]) for n in ctx["future_takeaway"]["needs"]} == {
+        ("2026-10-29", "member_03"),
+        ("2026-10-29", "member_04"),
+    }
+    rows = [
+        {"date": d, "recipe_id": n}
+        for n, d in enumerate(["2026-10-21", "2026-10-22", "2026-10-23", "2026-10-26", "2026-10-27"], 1)
+    ]
+    preview = await submit(service, ident, rows, prepare_future=True, validate_only=True)
+    assert not preview["isError"], preview
+    assert not api.writes and preview["data"]["future_takeaway_checked"]
+    tuesday = next(m for m in preview["data"]["meals"] if m["date"] == "2026-10-27")
+    assert {e["profile_id"] for e in tuesday["extras"] if e["date"] == "2026-10-29"} == {
+        "member_03",
+        "member_04",
+    }
+    assert tuesday["servings_total"] == tuesday["servings_now"] + 2
+    saved = await submit(service, ident, rows, prepare_future=True)
+    assert not saved["isError"], saved
+    replay = await submit(service, ident, rows, prepare_future=True)
+    assert replay["replayed"] and len(api.writes) == 1
+    source = deepcopy(next(r for r in api.rows if r["date"] == "2026-10-27"))
+    from custom_components.yuvomi_mcp.recipes import merged_notes
+
+    burger = deepcopy(service.recipes.api.recipes.return_value[5])
+    burger["notes"] = merged_notes(
+        None, {"metadata": {**METADATA, "wiederaufwärmbar": False, "zubereitungszeit_min": 20}}, creating=True
+    )
+    service.recipes.api.recipes.return_value[5] = burger
+    service.contexts.clear()
+    day = await context(service, action="create_day", date="2026-10-28")
+    checked = await submit(service, day, [{"date": "2026-10-28", "recipe_id": 6}], validate_only=True)
+    assert not checked["isError"], checked
+    assert {e["profile_id"] for e in checked["data"]["existing_takeaway"]} == {"member_03", "member_04"}
+    assert next(r for r in api.rows if r["date"] == "2026-10-27") == source
+
+
+async def test_future_preparation_does_not_invent_source_or_write_on_failure():
+    c = settings()
+    c["anchor_date"] = "2026-10-21"
+    from custom_components.yuvomi_mcp.recipes import merged_notes
+
+    recs = recipes()
+    recs[4]["notes"] = merged_notes(
+        None, {"metadata": {**METADATA, "wiederaufwärmbar": False}}, creating=True
+    )
+    service, api, _, _ = await cooking(c, recipe_rows=recs)
+    ident = await context(service)
+    rows = [
+        {"date": d, "recipe_id": n}
+        for n, d in enumerate(["2026-10-21", "2026-10-22", "2026-10-23", "2026-10-26", "2026-10-27"], 1)
+    ]
+    result = await submit(service, ident, rows, prepare_future=True, validate_only=True)
+    assert result["code"] == "reheat_source_unclear" and not api.writes
+
+
+async def test_future_recommendation_alternates_without_making_it_mandatory():
+    c = settings()
+    c["anchor_date"] = "2026-10-21"
+    service, api, _, _ = await cooking(c)
+    ident = await context(service, start_date="2026-10-28")
+    assert not service.contexts[ident]["public"]["future_takeaway"]["advance_preparation_recommended"]
+    assert not api.writes
+
+
+@pytest.mark.parametrize(("interval", "expected"), [(0, False), (1, True), (2, False)])
+async def test_future_recommendation_interval_is_configurable(interval, expected):
+    c = settings()
+    c["anchor_date"] = "2026-10-21"
+    c["future_preparation_interval"] = interval
+    service, _, _, _ = await cooking(c)
+    ident = await context(service, start_date="2026-10-28")
+    future = service.contexts[ident]["public"]["future_takeaway"]
+    assert future["recommendation_interval"] == interval
+    assert future["advance_preparation_recommended"] is expected
+
+
+async def test_future_preparation_refuses_unknown_future_attendance():
+    c = settings()
+    c["anchor_date"] = "2026-10-21"
+    c["profiles"]["member_01"]["fallback"] = "unknown"
+    service, api, _, _ = await cooking(c)
+    # The regular week is known, but the following Wednesday has unknown attendance.
+    c["profiles"]["member_01"]["fallback"] = "absent"
+    await service.store.update(c)
+    ident = await context(service)
+    service.contexts[ident]["facts"]["2026-10-28"]["member_01"]["unclear"] = True
+    rows = [
+        {"date": d, "recipe_id": n}
+        for n, d in enumerate(["2026-10-21", "2026-10-22", "2026-10-23", "2026-10-26", "2026-10-27"], 1)
+    ]
+    result = await submit(service, ident, rows, prepare_future=True, validate_only=True)
+    assert result["code"] == "attendance_unclear" and not api.writes
+
+
+async def test_future_preparation_respects_target_age_limit():
+    c = settings()
+    c["anchor_date"] = "2026-10-21"
+    c["week"]["3"]["max_age"] = 1
+    service, api, _, _ = await cooking(c)
+    ident = await context(service)
+    rows = [
+        {"date": d, "recipe_id": n}
+        for n, d in enumerate(["2026-10-21", "2026-10-22", "2026-10-23", "2026-10-26", "2026-10-27"], 1)
+    ]
+    result = await submit(service, ident, rows, prepare_future=True, validate_only=True)
+    assert result["code"] == "reheat_source_unclear" and not api.writes
+
+
 @pytest.mark.parametrize("source", ["2026-10-27", "2026-10-28"])
 async def test_one_or_two_day_sources_and_no_duplicate_consumption(source):
     service, api, _, _ = await cooking()

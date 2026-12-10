@@ -169,6 +169,10 @@
             "type": "boolean",
             "description": "true: validate and compute preview only, no Yuvomi writes or journal entries. false/default: existing save behavior. Use true for do not save yet."
           },
+          "prepare_future": {
+            "type": "boolean",
+            "description": "For full-period plans only: also validate and allocate all eligible take-away needs for up to two days after the period. Use when the context recommends advance preparation; requires suitable recipes and known future attendance. Preview first. Omit or false preserves the existing behavior."
+          },
           "reheat_sources": {
             "type": "array",
             "maxItems": 128,
