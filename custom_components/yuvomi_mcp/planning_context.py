@@ -39,6 +39,9 @@ Resten needs no proof of actual leftovers. Never silently substitute an explicit
 
 For proposals without saving call save_menu_plan with validate_only=true. Only a successful
 validated_preview is checked; use its backend-calculated portions, extras and scale_factor.
+Review favorite_advice in the preview: if feasible, revise the whole plan to reach more fans,
+then validate again with the same prepare_future setting. Alternatives are NOT yet validated;
+never change fixed user requests or force a favorite. If no better plan is feasible, explain.
 For an explicit deletion use delete_day, review change_impact and save_menu_plan with empty
 assignments; warn about takeaway_portions_affected and dependent_meals_affected afterwards.
 For replacement, only when explicitly asked, set requested_total_servings or keep_existing_total;

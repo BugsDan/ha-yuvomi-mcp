@@ -111,6 +111,54 @@ async def test_full_week_fresh_plus_one_and_two_extras_without_reheat_events():
     assert replay["replayed"] and len(api.writes) == 1
 
 
+async def test_favorite_advice_points_to_more_fans_then_disappears_after_revalidation():
+    c = settings()
+    c["profiles"]["member_02"]["favorites"] = [5]
+    c["profiles"]["member_03"]["favorites"] = [5]
+    service, api, _, _ = await cooking(c)
+    ident = await context(service)
+    preview = await submit(service, ident, reheat_sources=selections(), validate_only=True)
+    assert not preview["isError"], preview
+    advice = preview["data"]["favorite_advice"]
+    assert len(advice) == 1
+    assert advice[0]["recipe_id"] == 5 and advice[0]["date"] == "2026-10-30"
+    assert advice[0]["status"] == "advisory_unverified"
+    assert {a["date"] for a in advice[0]["possible_alternatives"]} == {"2026-10-28"}
+    rows = assignments()
+    rows[2]["recipe_id"], rows[4]["recipe_id"] = rows[4]["recipe_id"], rows[2]["recipe_id"]
+    revised = await submit(service, ident, rows, reheat_sources=selections(), validate_only=True)
+    assert not revised["isError"] and revised["data"]["favorite_advice"] == []
+    assert not api.writes
+
+
+async def test_favorite_advice_does_not_override_explicit_recipe_request():
+    c = settings()
+    c["profiles"]["member_02"]["favorites"] = [5]
+    c["profiles"]["member_03"]["favorites"] = [5]
+    service, api, _, _ = await cooking(c)
+    ident = await context(service, overrides=[{"date": "2026-10-30", "recipe_id": 5}])
+    preview = await submit(service, ident, reheat_sources=selections(), validate_only=True)
+    assert not preview["isError"] and preview["data"]["favorite_advice"] == []
+    assert not api.writes
+
+
+async def test_favorite_advice_excludes_candidate_that_exceeds_time_limit():
+    c = settings()
+    c["week"]["2"]["max_minutes"] = 20
+    c["profiles"]["member_02"]["favorites"] = [5]
+    c["profiles"]["member_03"]["favorites"] = [5]
+    recs = recipes()
+    from custom_components.yuvomi_mcp.recipes import merged_notes
+
+    recs[4]["notes"] = merged_notes(
+        None, {"metadata": {**METADATA, "zubereitungszeit_min": 25}}, creating=True
+    )
+    service, _, _, _ = await cooking(c, recipe_rows=recs)
+    ident = await context(service)
+    preview = await submit(service, ident, reheat_sources=selections(), validate_only=True)
+    assert not preview["isError"] and preview["data"]["favorite_advice"] == []
+
+
 async def test_future_period_allocations_survive_and_allow_non_reheatable_wednesday():
     c = settings()
     c["anchor_date"] = "2026-10-21"  # Wednesday through Tuesday

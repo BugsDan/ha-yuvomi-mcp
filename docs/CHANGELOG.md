@@ -1,5 +1,10 @@
 # Änderungen
 
+## 1.4.9
+
+- Menüvorschauen weisen auf mögliche Tage hin, an denen mehr Fans eines gewählten Lieblingsmenüs frisch mitessen könnten.
+- Hinweise sind unverbindlich; angepasste Gesamtpläne benötigen eine erneute vollständige Prüfung.
+
 ## 1.4.8
 
 - Optionale periodengrenzübergreifende Vorausplanung von Aufwärmportionen und sichtbare bestätigte Vorperiodenquellen.

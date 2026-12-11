@@ -8,6 +8,7 @@ from time import monotonic
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+from .favorite_advice import favorite_advice
 from .journal import MAX_JOURNAL, JournalError, now
 from .meals_api import slot, snapshot
 from .menu_metadata import metadata, notes_block, scale
@@ -779,6 +780,7 @@ class MenuPlanning:
                     "meals": preview,
                     "existing_takeaway": existing_takeaway,
                     "future_takeaway_checked": future,
+                    "favorite_advice": favorite_advice(ctx, bodies),
                     "shopping_transferred": False,
                 }
             )
